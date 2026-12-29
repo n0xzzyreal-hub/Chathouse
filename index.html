@@ -40,7 +40,7 @@ import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
 
 // COLE AQUI o endereço do seu Worker, ex.: "https://casinha.seunome.workers.dev"
 // Vazio = modo demonstração, com falas de exemplo.
-const API = "";
+const API = "https://rapid-bonus-2a4d.n0xzzyreal.workers.dev";
 
 const $ = id => document.getElementById(id);
 const AMIGOS = {
@@ -67,8 +67,8 @@ cena.add(new THREE.HemisphereLight(0xffffff, 0xb09080, noite ? 1.3 : 2));
 const sol = new THREE.DirectionalLight(noite ? 0xaab4ff : 0xfff1d6, 1.6);
 sol.position.set(6, 12, 8);
 sol.castShadow = true;
-sol.shadow.mapSize.set(1024, 1024);
-Object.assign(sol.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9 });
+sol.shadow.mapSize.set(2048, 2048);
+Object.assign(sol.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18 });
 cena.add(sol);
 
 const casa = new THREE.Group();
@@ -119,13 +119,30 @@ const PLANO = (() => {
   const plano = [];
   ordem.forEach((m, k) => { plano.push(m); if (k % 3 === 2) plano.push({ tipo: ["parede", "ampliar", "tapete"][(k / 3 | 0) % 3] }); });
   for (let k = 0; k < 400; k++) plano.push({ tipo: ["flor", "parede", "flor", "tapete", "flor", "ampliar"][k % 6] });
+  // os cômodos novos entram cedo na fila
+  [[2, 0], [6, 1], [11, 2], [16, 3]].forEach(([pos, r]) => plano.splice(pos, 0, { tipo: "comodo", r }));
   return plano;
 })();
 
-const quemFaz = n => ["grok", "claude", "gpt"][Math.floor(sorte(n + 50) * 3)];
-function oQue(p) { return p.tipo === "movel" ? "colocou " + MOVEIS[p.i][0] : { parede: "pintou as paredes", tapete: "trocou o tapete", ampliar: "aumentou a sala", flor: "plantou uma florzinha" }[p.tipo]; }
+// ---------- cômodos ----------
+const T = 6; // profundidade dos cômodos
+const COMODOS = [
+  { id: "cozinha", nome: "a cozinha", placa: "🍳", piso: 0xf4f0e6, centro: h => [0, h + T/2], tam: h => [2*h, T], caminho: h => [[0, h]],
+    moveis: (g, w, d) => { caixa(2.6,.9,.7,0xf6f6fa,-w/2+1.6,.45,d/2-.6,g); caixa(2.6,.08,.75,0x6b7280,-w/2+1.6,.94,d/2-.6,g); caixa(.9,1.9,.8,0xbfe3f5,w/2-.7,.95,d/2-.6,g); for (const x of [-1,-.4]) tubo(.18,.18,.06,0x333344,-w/2+1.6+x+.7,1.01,d/2-.6,g); tubo(.6,.6,.1,0xc99a66,1,.7,-.3,g); tubo(.1,.1,.7,0x9a6844,1,.35,-.3,g); bola(.16,0xe5455a,1,.9,-.3,g); } },
+  { id: "jardim", nome: "o jardim", placa: "🌳", piso: 0x8ccf6a, centro: h => [h + T/2, 0], tam: h => [T, 2*h], caminho: h => [[h, 0]],
+    moveis: (g, w, d) => { for (const z of [-d/2+1.2, d/2-1.2]) { tubo(.2,.25,1.2,0x9a6844,w/2-1.2,.6,z,g); bola(.85,0x4fae6a,w/2-1.2,1.8,z,g); } tubo(1,1,.12,0x7ecbff,0,.06,-1.2,g); bola(.14,0xffd166,.2,.2,-1.2,g); for (let i=0;i<9;i++) { bola(.12,TAPETES[i%5],-w/2+1+i*.45,.3,d/2-.4,g); tubo(.03,.03,.3,0x3f8f55,-w/2+1+i*.45,.15,d/2-.4,g); } } },
+  { id: "jogos", nome: "o quarto de jogos", placa: "🎮", piso: 0xc9b8f0, centro: h => [h + T/2, h + T/2], tam: h => [T, T], caminho: h => [[0, h], [0, h + T/2], [h, h + T/2]],
+    moveis: (g, w, d) => { caixa(.9,1.8,.7,0x2b2233,w/2-.7,.9,d/2-.7,g); caixa(.65,.55,.05,0x8fe3ff,w/2-.7,1.35,d/2-1.06,g); caixa(2,.15,1.1,0x2f9e62,0,.9,1.6,g); for (const x of [-.85,.85]) for (const z of [-.4,.4]) caixa(.1,.85,.1,0x6b4a30,x,.43,1.6+z,g); for (let i=0;i<4;i++) caixa(.45,.45,.45,TAPETES[i],w/2-.6,.23+(i===3?.45:0),-1.6+(i%3)*.5,g); } },
+  { id: "codigo", nome: "a sala de código", placa: "💻", piso: 0x3d4766, centro: h => [-h - T/2, 0], tam: h => [T, 2*h], caminho: h => [[-h, 0]],
+    moveis: (g, w, d) => { for (const z of [-2,0,2]) { caixa(.8,.12,1.4,0xc99a66,-w/2+.7,.95,z,g); caixa(.7,.9,.1,0x6b4a30,-w/2+.7,.48,z-.6,g); caixa(.7,.9,.1,0x6b4a30,-w/2+.7,.48,z+.6,g); caixa(.08,.7,1,0x14141c,-w/2+.55,1.5,z,g); caixa(.02,.56,.86,0x6dffb0,-w/2+.6,1.5,z,g); } caixa(.8,2,.8,0x23273a,w/2-1,1,-d/2+.8,g); for (let i=0;i<5;i++) bola(.06,i%2?0x6dffb0:0xff6b6b,w/2-1,.5+i*.3,-d/2+1.22,g); } },
+];
+const SALAS = {}; // cômodos já construídos
 
-let caindo = null, feitas = -1, paredes = [];
+const quemFaz = n => ["grok", "claude", "gpt"][Math.floor(sorte(n + 50) * 3)];
+function oQue(p) { return p.tipo === "comodo" ? "construiu " + COMODOS[p.r].nome : p.tipo === "movel" ? "colocou " + MOVEIS[p.i][0] : { parede: "pintou as paredes", tapete: "trocou o tapete", ampliar: "aumentou a sala", flor: "plantou uma florzinha" }[p.tipo]; }
+
+let caindo = null, feitas = -1, paredes = [], abertas = [], largura = 8;
+const meio = new THREE.Vector3(0, 1, 0);
 function montarCasa(n, animar) {
   casa.clear(); caindo = null; feitas = n;
   const usadas = PLANO.slice(0, n);
@@ -157,6 +174,40 @@ function montarCasa(n, animar) {
   tubo(2.1, 2.1, .06, TAPETES[conta("tapete") % 5], .2, .05, .3);
   tubo(1.5, 1.5, .07, 0xfff6f0, .2, .06, .3);
 
+  Object.keys(SALAS).forEach(k => delete SALAS[k]);
+  usadas.forEach((p, k) => {
+    if (p.tipo !== "comodo") return;
+    const c = COMODOS[p.r], [x, z] = c.centro(h), [w, d] = c.tam(h);
+    const g = new THREE.Group(); g.position.set(x, 0, z); casa.add(g);
+    caixa(w, .5, d, 0xb98a55, 0, -.27, 0, g);
+    caixa(w - .08, .04, d - .08, c.piso, 0, 0, 0, g);
+    // muretas baixas nas bordas de fora, para dar pra ver lá dentro
+    const mureta = (lw, ld, px, pz) => caixa(lw, .55, ld, 0xfff6ea, px, .27, pz, g);
+    if (c.id === "cozinha") { mureta(w, .15, 0, d/2); mureta(.15, d, -w/2, 0); }
+    if (c.id === "jardim") { mureta(.15, d, w/2, 0); mureta(w, .15, 0, -d/2); }
+    if (c.id === "jogos") { mureta(.15, d, w/2, 0); mureta(w, .15, 0, d/2); }
+    if (c.id === "codigo") { mureta(.15, d, -w/2, 0); mureta(w, .15, 0, -d/2); }
+    const placa = new THREE.Sprite(estampaLivre(c.placa)); placa.position.set(0, 2.5, 0); placa.scale.setScalar(.9); g.add(placa);
+    c.moveis(g, w, d);
+    SALAS[c.id] = c;
+    if (animar && k === n - 1) { g.position.y = 4; caindo = g; }
+  });
+  // onde um cômodo encosta na sala, a parede alta vira mureta com passagem
+  abertas = [false, !!SALAS.codigo, !!SALAS.cozinha, !!SALAS.jardim];
+  [[abertas[1], -h, 0, true], [abertas[2], 0, h, false], [abertas[3], h, 0, true]].forEach(([a, x, z, deLado]) => {
+    if (!a) return;
+    const pedaco = (L - 2.2) / 2;
+    for (const s of [-1, 1]) caixa(deLado ? .2 : pedaco, .55, deLado ? pedaco : .2, 0xfff6ea, x + (deLado ? 0 : s * (1.1 + pedaco/2)), .27, z + (deLado ? s * (1.1 + pedaco/2) : 0));
+  });
+  // limites de tudo, para a câmera enquadrar
+  let x0 = -h, x1 = h, z0 = -h, z1 = h;
+  for (const c of Object.values(SALAS)) {
+    const [x, z] = c.centro(h), [w, d] = c.tam(h);
+    x0 = Math.min(x0, x - w/2); x1 = Math.max(x1, x + w/2); z0 = Math.min(z0, z - d/2); z1 = Math.max(z1, z + d/2);
+  }
+  meio.set((x0 + x1) / 2, 1, (z0 + z1) / 2);
+  largura = Math.max(x1 - x0, z1 - z0);
+
   let flores = 0;
   usadas.forEach((p, k) => {
     if (p.tipo !== "movel" && p.tipo !== "flor") return;
@@ -183,7 +234,7 @@ function reformar(n) {
   obra = true;
   const id = quemFaz(n), p = PLANO[n - 1], b = bichos[id];
   $("balao").textContent = "🔨 " + AMIGOS[id].nome + " está aprontando alguma...";
-  b.userData.alvo.set(0, 0, .3);
+  ir(b, "sala", 0, 2.3);
   proximo = performance.now() + 5000;
   setTimeout(() => particulas("🔨", b.position, 4), 900);
   setTimeout(() => {
@@ -218,10 +269,19 @@ Object.entries(AMIGOS).forEach(([id, a], i) => {
   caixa(.07, .3, .07, 0x4a8f55, 0, 1.93, 0, corpo);  // broto
   for (const s of [-1, 1]) caixa(.24, .08, .16, 0x8fe07a, s * .14, 2.08, 0, corpo).rotation.z = s * .35;
   g.position.set(-1.6 + i * 1.6, 0, 1.6 - i * 1.3);
-  g.userData = { id, corpo, alvo: g.position.clone(), fase: i * 2 };
+  g.userData = { id, corpo, rota: [], sala: "sala", fase: i * 2 };
   cena.add(g);
   bichos[id] = g;
 });
+
+// ---------- passeio ----------
+function ir(b, sala, x, z) {
+  const u = b.userData, h = L / 2;
+  const volta = SALAS[u.sala] ? SALAS[u.sala].caminho(h).slice().reverse() : [];
+  const ida = SALAS[sala] ? SALAS[sala].caminho(h) : [];
+  u.rota = (u.sala === sala ? [[x, z]] : [...volta, ...ida, [x, z]]).map(([px, pz]) => new THREE.Vector3(px, 0, pz));
+  u.sala = sala;
+}
 
 // ---------- efeitos ----------
 const soltos = [];
@@ -247,7 +307,7 @@ function estampaLivre(emoji) {
   return cacheEmoji[emoji];
 }
 function reunir(emoji) {
-  Object.values(bichos).forEach((b, i) => b.userData.alvo.set(-1 + i, 0, 1.2 - i));
+  Object.values(bichos).forEach((b, i) => ir(b, "sala", -1.3 + i * 1.3, 1.5 - i * 1.3));
   setTimeout(() => particulas(emoji, new THREE.Vector3(0, 0, .2), 10), 900);
   proximo = performance.now() + 7000;
 }
@@ -279,12 +339,12 @@ tela.addEventListener("pointermove", ev => {
     altura = limitar(altura + dy * .006, .25, 1.35);
   } else if (dedos.size === 2) {
     const nova = vao();
-    zoom = limitar(zoom * nova / distancia, .7, 2.2);
+    zoom = limitar(zoom * nova / distancia, .7, 3.5);
     distancia = nova;
   }
 });
 tela.addEventListener("pointercancel", ev => dedos.delete(ev.pointerId));
-tela.addEventListener("wheel", ev => { ev.preventDefault(); zoom = limitar(zoom - ev.deltaY * .001, .7, 2.2); }, { passive: false });
+tela.addEventListener("wheel", ev => { ev.preventDefault(); zoom = limitar(zoom - ev.deltaY * .001, .7, 3.5); }, { passive: false });
 tela.addEventListener("pointerup", ev => {
   dedos.delete(ev.pointerId);
   if (dedos.size || arrastou > 10) return;
@@ -310,15 +370,23 @@ render.setAnimationLoop(agora => {
   if (agora > proximo) {
     proximo = agora + 5000;
     Object.values(bichos).forEach((b, i) => {
-      // cada um tem seu canto, para não se atravessarem
-      const cx = [-1.9, 0, 1.5][i], cz = [1.7, .9, -.3][i];
-      b.userData.alvo.set(cx + Math.random() - .5, 0, cz + Math.random() * 1.4 - .7);
+      if (obra || b.userData.rota.length) return;
+      const salas = Object.keys(SALAS);
+      if (salas.length && Math.random() < .6) {
+        const k = salas[Math.floor(Math.random() * salas.length)], [x, z] = SALAS[k].centro(L / 2);
+        ir(b, k, x + (i - 1) * 1.1, z - (i - 1) * .7);
+      } else {
+        const cx = [-1.9, 0, 1.5][i], cz = [1.7, .9, -.3][i];
+        ir(b, "sala", cx + Math.random() - .5, cz + Math.random() * 1.4 - .7);
+      }
     });
   }
   for (const b of Object.values(bichos)) {
-    const d = b.userData.alvo.clone().sub(b.position);
+    const alvo = b.userData.rota[0];
+    const d = alvo ? alvo.clone().sub(b.position) : new THREE.Vector3();
     const andando = d.length() > .08;
-    if (andando) b.position.addScaledVector(d, dt * 1.6);
+    if (andando) b.position.addScaledVector(d.clone().normalize(), Math.min(d.length(), dt * 3));
+    else if (alvo) b.userData.rota.shift();
     const alvoRot = andando ? Math.atan2(d.x, d.z) : angulo;
     b.rotation.y += Math.atan2(Math.sin(alvoRot - b.rotation.y), Math.cos(alvoRot - b.rotation.y)) * dt * 6;
     b.userData.corpo.position.y = Math.abs(Math.sin(agora / (andando ? 130 : 700) + b.userData.fase)) * (andando ? .18 : .05);
@@ -329,17 +397,18 @@ render.setAnimationLoop(agora => {
     s.position.y += dt; s.userData.vida -= dt;
     if (s.userData.vida < 0) { cena.remove(s); soltos.splice(i, 1); }
   }
-  camera.position.set(Math.sin(angulo) * Math.cos(altura) * 22, 1 + Math.sin(altura) * 22, Math.cos(angulo) * Math.cos(altura) * 22);
-  camera.lookAt(0, 1, 0);
+  camera.position.set(Math.sin(angulo) * Math.cos(altura) * 40, Math.sin(altura) * 40, Math.cos(angulo) * Math.cos(altura) * 40).add(meio);
+  camera.lookAt(meio);
   // esconde as paredes que ficariam na frente
   const sx = Math.sin(angulo), cz = Math.cos(angulo);
-  [cz > 0, sx > 0, cz <= 0, sx <= 0].forEach((v, i) => paredes[i].visible = v);
-  camera.zoom = zoom / Math.max(1, (L + 1) / 9.5);
+  [cz > 0, sx > 0, cz <= 0, sx <= 0].forEach((v, i) => { if (paredes[i]) paredes[i].visible = v && !abertas[i]; });
+  camera.zoom = zoom / Math.max(1, (largura + 1) / 9.5);
   camera.updateProjectionMatrix();
   render.render(cena, camera);
 });
 
 // ---------- conversa e reformas ----------
+montarCasa(0); feitas = -1; // casa vazia enquanto o servidor não responde
 let ultimo = 0, falasAtuais = [];
 const obras = [];
 const quem = f => AMIGOS[f.quem] ? AMIGOS[f.quem].nome : "🙋 " + f.nome;
