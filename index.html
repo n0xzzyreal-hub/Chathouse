@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Casinha dos Amigos</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:15px system-ui,sans-serif;background:linear-gradient(#bfe6ff,#fde8f1) fixed;color:#3b2f4a}
+body.noite{background:linear-gradient(#1d1b3a,#4a3b6b) fixed}
+main{max-width:480px;margin:auto;padding:10px}
+h1{font-size:19px;margin:4px 0;text-align:center}
+body.noite h1{color:#fff}
+#cena{width:100%;aspect-ratio:1/1}
+#cena canvas{touch-action:none;cursor:grab}
+#cena canvas{display:block}
+#balao{background:#fff;border:3px solid #8a6cf0;border-radius:18px;padding:11px;min-height:64px}
+.card{background:#fff;border-radius:16px;padding:10px 12px;margin-top:10px}
+.linha{display:flex;gap:8px;margin-top:8px}
+button,input{font:inherit;font-size:16px;border:0;border-radius:12px;padding:11px;min-width:0}
+input{background:#fff;flex:1}
+button{background:#8a6cf0;color:#fff;font-weight:600}
+#diario{max-height:300px;overflow:auto}
+#diario p{margin:6px 0}
+</style>
+</head>
+<body>
+<main>
+<h1 id="titulo">🏠 Casinha dos Amigos</h1>
+<div id="cena"></div>
+<div id="balao">Arraste para girar a casa!</div>
+<div class="linha"><button id="abraco" style="flex:1">🤗 Abraço</button><button id="lanche" style="flex:1">🍪 Lanche</button><button id="festa" style="flex:1">🎉 Festa</button></div>
+<div class="linha"><input id="nome" maxlength="16" placeholder="Seu nome"><input id="senha" type="password" placeholder="Senha da casa"></div>
+<div class="linha"><input id="texto" maxlength="200" placeholder="Fale com eles"><button id="mandar">Enviar</button></div>
+<div class="card"><b>📖 Diário da casa</b><div id="diario"></div></div>
+</main>
+
+<script type="module">
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
+
+// COLE AQUI o endereço do seu Worker, ex.: "https://casinha.seunome.workers.dev"
+// Vazio = modo demonstração, com falas de exemplo.
+const API = "";
+
+const $ = id => document.getElementById(id);
+const AMIGOS = {
+  grok:   { nome: "Pipo", cor: 0x2a2a31, escala: .88 },
+  claude: { nome: "Cadu", cor: 0xff8a2a, escala: 1 },
+  gpt:    { nome: "Gigi", cor: 0x3fc878, escala: 1 },
+};
+
+const dia = +new URLSearchParams(location.search).get("dia") || 0;
+const noite = new Date().getHours() >= 18 || new Date().getHours() < 6;
+if (noite) document.body.classList.add("noite");
+
+const cena = new THREE.Scene();
+const camera = new THREE.OrthographicCamera(-7, 7, 7, -7, .1, 100);
+camera.position.set(14, 12, 14);
+camera.lookAt(0, 1, 0);
+const render = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+render.setPixelRatio(Math.min(devicePixelRatio, 2));
+render.shadowMap.enabled = true;
+render.shadowMap.type = THREE.PCFSoftShadowMap;
+$("cena").appendChild(render.domElement);
+
+cena.add(new THREE.HemisphereLight(0xffffff, 0xb09080, noite ? 1.3 : 2));
+const sol = new THREE.DirectionalLight(noite ? 0xaab4ff : 0xfff1d6, 1.6);
+sol.position.set(6, 12, 8);
+sol.castShadow = true;
+sol.shadow.mapSize.set(1024, 1024);
+Object.assign(sol.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9 });
+cena.add(sol);
+
+const casa = new THREE.Group();
+cena.add(casa);
+
+const mat = cor => new THREE.MeshLambertMaterial({ color: cor });
+function peca(geo, cor, x, y, z, pai = casa) {
+  const m = new THREE.Mesh(geo, mat(cor));
+  m.position.set(x, y, z);
+  m.castShadow = m.receiveShadow = true;
+  pai.add(m);
+  return m;
+}
+const caixa = (w, h, d, cor, x, y, z, pai) => peca(new THREE.BoxGeometry(w, h, d), cor, x, y, z, pai);
+const bola = (r, cor, x, y, z, pai) => peca(new THREE.SphereGeometry(r, 24, 18), cor, x, y, z, pai);
+const tubo = (r1, r2, h, cor, x, y, z, pai) => peca(new THREE.CylinderGeometry(r1, r2, h, 24), cor, x, y, z, pai);
+const cone = (r, h, cor, x, y, z, pai) => peca(new THREE.ConeGeometry(r, h, 24), cor, x, y, z, pai);
+
+// ---------- casa: os amiguinhos vão melhorando ----------
+let L = 8;
+const CORES = [[0xffe3cf, 0xf7cdb4], [0xd9f0d0, 0xc1e4b6], [0xdbe2ff, 0xc3cef8], [0xfff2c4, 0xf8e49c], [0xf0dcff, 0xe0c5f8]];
+const TAPETES = [0xf08aa4, 0x6fbf73, 0x7d8ff0, 0xf2a33c, 0xb47be0];
+
+// cada móvel: [nome, x, z (dado h = metade da sala), função que desenha]
+const MOVEIS = [
+  ["um sofá", h => [-.6, -h + .85], (g) => { caixa(2.4,.5,1,0x8a6cf0,0,.45,0,g); caixa(2.4,.9,.3,0x7a5ce0,0,1,-.45,g); for (const s of [-1.3,1.3]) caixa(.3,.8,1.1,0x7a5ce0,s,.6,0,g); bola(.28,0xffd166,-.7,.9,0,g); }],
+  ["uma planta", h => [-h + .7, -h + .7], (g) => { tubo(.35,.25,.55,0xc9734f,0,.3,0,g); for (const [x,y,z] of [[0,1,0],[.3,.75,.1],[-.2,.8,.25]]) bola(.35,0x5fbf77,x,y,z,g); }],
+  ["uma estante", h => [-h + .35, 1.9], (g) => { caixa(.5,2,1.6,0x9a6844,0,1,0,g); for (let a=0;a<3;a++) for (let b=0;b<6;b++) caixa(.15,.4,.17,TAPETES[(a+b)%4],.27,.45+a*.6,-.6+b*.23,g); }],
+  ["um computador", h => [h - 1, .2], (g) => { caixa(1.5,.12,.8,0xc99a66,0,.95,0,g); for (const a of [-.65,.65]) caixa(.1,.9,.6,0x9a6844,a,.48,0,g); caixa(.9,.6,.08,0x3b2f4a,0,1.45,-.2,g); caixa(.78,.48,.02,0x8fe3ff,0,1.45,-.15,g); }],
+  ["um abajur", h => [h - .5, -1.4], (g) => { tubo(.05,.05,1.8,0x3b2f4a,0,.9,0,g); cone(.45,.5,0xffe08a,0,1.9,0,g).material.emissive.set(noite ? 0x886622 : 0); }],
+  ["uma cama", h => [-h + 1, h - 1.3], (g) => { caixa(1.3,.4,2,0xffffff,0,.25,0,g); caixa(1.32,.15,1.3,0x6ec6ff,0,.5,.3,g); caixa(.9,.2,.4,0xfff0f4,0,.55,-.7,g); }],
+  ["um aquário", h => [h - 1, h - .7], (g) => { caixa(1,.6,.6,0x9a6844,0,.3,0,g); const a = caixa(.9,.6,.5,0x8fd3ff,0,.9,0,g); a.material.transparent = true; a.material.opacity = .6; bola(.12,0xff8a3d,-.1,.9,.28,g); }],
+  ["bolinhas", h => [1.4, h - .5], (g) => { for (let i=0;i<5;i++) bola(.22,TAPETES[i],i*.38-.7,.25,0,g); }],
+  ["um piano", h => [1.3, -h + .45], (g) => { caixa(1.1,1.1,.55,0x3b2f4a,0,.55,0,g); caixa(1,.08,.28,0xffffff,0,.75,.38,g); for (let i=0;i<5;i++) caixa(.07,.09,.16,0x222222,-.36+i*.18,.77,.33,g); }],
+  ["uma TV", h => [-h + .4, -2.2], (g) => { caixa(.6,.5,1.2,0x9a6844,0,.25,0,g); caixa(.12,.8,1.1,0x222233,0,.95,0,g); caixa(.02,.66,.94,0x8fe3ff,.07,.95,0,g); }],
+  ["um bolo", h => [-1.2, h - .9], (g) => { tubo(.55,.55,.1,0xc99a66,0,.6,0,g); tubo(.1,.1,.6,0x9a6844,0,.3,0,g); tubo(.3,.3,.25,0xffb3c7,0,.78,0,g); bola(.09,0xe5455a,0,.98,0,g); }],
+  ["um cacto", h => [h - .5, 1.6], (g) => { tubo(.25,.18,.35,0xc9734f,0,.18,0,g); tubo(.16,.16,.8,0x4fae6a,0,.75,0,g); bola(.16,0x4fae6a,0,1.15,0,g); bola(.08,0xff8fa3,0,1.34,0,g); }],
+  ["um foguete de brinquedo", h => [-h + .6, .7], (g) => { tubo(.25,.25,.8,0xf4f4f8,0,.65,0,g); cone(.25,.4,0xe5455a,0,1.25,0,g); bola(.1,0x6ec6ff,.23,.75,0,g); cone(.4,.3,0xe5455a,0,.2,0,g); }],
+  ["quadros na parede", h => [0, -h + .06], (g) => { for (let i=0;i<3;i++) { caixa(.65,.55,.08,0xffffff,-1.4+i*.9,2.6,0,g); caixa(.5,.4,.1,TAPETES[i+1],-1.4+i*.9,2.6,0,g); } }],
+  ["luzinhas", h => [0, -h + .1], (g) => { for (let i=0;i<14;i++) { const l = bola(.08,TAPETES[i%5],-h_()+.5+i*(L-1)/13,3.3+Math.sin(i*1.4)*.08,0,g); l.material.emissive.set(TAPETES[i%5]); } }],
+];
+const h_ = () => L / 2;
+
+// sorteio com semente: todo mundo vê a mesma reforma
+function sorte(n) { const x = Math.sin(n * 91.7 + 13.1) * 43758.5453; return x - Math.floor(x); }
+const PLANO = (() => {
+  const ordem = MOVEIS.map((_, i) => ({ tipo: "movel", i, s: sorte(i) })).sort((a, b) => a.s - b.s);
+  const plano = [];
+  ordem.forEach((m, k) => { plano.push(m); if (k % 3 === 2) plano.push({ tipo: ["parede", "ampliar", "tapete"][(k / 3 | 0) % 3] }); });
+  for (let k = 0; k < 400; k++) plano.push({ tipo: ["flor", "parede", "flor", "tapete", "flor", "ampliar"][k % 6] });
+  return plano;
+})();
+
+const quemFaz = n => ["grok", "claude", "gpt"][Math.floor(sorte(n + 50) * 3)];
+function oQue(p) { return p.tipo === "movel" ? "colocou " + MOVEIS[p.i][0] : { parede: "pintou as paredes", tapete: "trocou o tapete", ampliar: "aumentou a sala", flor: "plantou uma florzinha" }[p.tipo]; }
+
+let caindo = null, feitas = -1, paredes = [];
+function montarCasa(n, animar) {
+  casa.clear(); caindo = null; feitas = n;
+  const usadas = PLANO.slice(0, n);
+  const conta = t => usadas.filter(p => p.tipo === t).length;
+  L = Math.min(10.5, 8 + conta("ampliar") * .5);
+  const h = L / 2, [p1, p2] = CORES[conta("parede") % CORES.length];
+  caixa(L, .5, L, 0xb98a55, 0, -.27, 0);
+  for (let i = 0; i < 8; i++) caixa(L, .04, L / 8 - .04, i % 2 ? 0xe8bd80 : 0xdfb06f, 0, 0, -h + (i + .5) * L / 8);
+  paredes = [0, 1, 2, 3].map(() => { const g = new THREE.Group(); casa.add(g); return g; });
+  const [fundo, esq, frente, dir] = paredes;
+  const janela = (g, x, z, deLado) => {
+    const m = (w, a, d, cor) => caixa(deLado ? d : w, a, deLado ? w : d, cor, x, 2.1, z, g);
+    m(2, 1.5, .1, 0xffffff);
+    const v = m(1.75, 1.25, .12, noite ? 0x2b3566 : 0x9fdcff);
+    if (noite) v.material.emissive.set(0x151b40);
+    m(.08, 1.3, .16, 0xffffff); m(1.8, .08, .16, 0xffffff);
+  };
+  for (const [g, z, cor] of [[fundo, -h - .12, p1], [frente, h + .12, p1]]) {
+    caixa(L, 3.6, .25, cor, 0, 1.8, z, g); caixa(L + .3, .18, .4, 0xffffff, 0, 3.65, z, g);
+  }
+  for (const [g, x, cor] of [[esq, -h - .12, p2], [dir, h + .12, p2]]) {
+    caixa(.25, 3.6, L, cor, x, 1.8, 0, g); caixa(.4, .18, L + .3, 0xffffff, x, 3.65, 0, g);
+  }
+  janela(esq, -h + .02, -.6, true);
+  janela(dir, h - .02, .6, true);
+  janela(frente, -.8, h - .02, false);
+  caixa(1.25, 2.4, .12, 0x9a6844, h - 1.4, 1.2, -h + .04, fundo);
+  bola(.09, 0xffd166, h - 1.85, 1.2, -h + .15, fundo);
+  tubo(2.1, 2.1, .06, TAPETES[conta("tapete") % 5], .2, .05, .3);
+  tubo(1.5, 1.5, .07, 0xfff6f0, .2, .06, .3);
+
+  let flores = 0;
+  usadas.forEach((p, k) => {
+    if (p.tipo !== "movel" && p.tipo !== "flor") return;
+    if (p.tipo === "flor" && flores >= 24) return;
+    const g = new THREE.Group();
+    const naParede = p.tipo === "movel" && ["quadros na parede", "luzinhas"].includes(MOVEIS[p.i][0]);
+    (naParede ? paredes[0] : casa).add(g);
+    if (p.tipo === "movel") {
+      const [x, z] = MOVEIS[p.i][1](h);
+      g.position.set(x, 0, z); MOVEIS[p.i][2](g);
+    } else {
+      const f = flores++;
+      g.position.set(f < 12 ? -h + .5 + f * (L - 1) / 11 : h - .18, 0, f < 12 ? h - .18 : -h + .5 + (f - 12) * (L - 1) / 11);
+      tubo(.03, .03, .3, 0x4fae6a, 0, .15, 0, g); bola(.12, TAPETES[f % 5], 0, .34, 0, g); bola(.05, 0xffe08a, 0, .42, .07, g);
+    }
+    if (animar && k === n - 1) { g.position.y = 4; caindo = g; }
+  });
+}
+
+// o amiguinho vai até o meio, martela e a novidade aparece
+let obra = false;
+function reformar(n) {
+  if (obra) return;
+  obra = true;
+  const id = quemFaz(n), p = PLANO[n - 1], b = bichos[id];
+  $("balao").textContent = "🔨 " + AMIGOS[id].nome + " está aprontando alguma...";
+  b.userData.alvo.set(0, 0, .3);
+  proximo = performance.now() + 5000;
+  setTimeout(() => particulas("🔨", b.position, 4), 900);
+  setTimeout(() => {
+    montarCasa(n, true);
+    particulas("✨", b.position, 8);
+    const frase = "✨ " + AMIGOS[id].nome + " " + oQue(p) + "!";
+    $("balao").textContent = frase;
+    anotar(frase);
+    obra = false;
+  }, 2200);
+}
+
+// ---------- amiguinhos (desenho próprio: bloquinhos com broto) ----------
+const bichos = {};
+Object.entries(AMIGOS).forEach(([id, a], i) => {
+  const g = new THREE.Group(), corpo = new THREE.Group();
+  g.add(corpo);
+  g.scale.setScalar(a.escala * 1.15);
+  const c = a.cor, escuro = id === "grok", traco = escuro ? 0xffffff : 0x241c30;
+  caixa(.72, .62, .55, c, 0, .58, 0, corpo);        // corpo
+  caixa(1.05, .9, .85, c, 0, 1.34, 0, corpo);       // cabeça
+  for (const s of [-1, 1]) {
+    caixa(.24, .3, .32, c, s * .2, .15, .02, corpo); // perna
+    caixa(.18, .46, .26, c, s * .46, .62, 0, corpo); // braço
+    caixa(.25, .27, .04, 0xffffff, s * .24, 1.4, .44, corpo);
+    caixa(.14, .17, .04, 0x241c30, s * .23, 1.39, .47, corpo);
+    caixa(.05, .05, .02, 0xffffff, s * .2, 1.44, .5, corpo);
+    caixa(.16, .08, .03, 0xff8fa3, s * .38, 1.14, .44, corpo);
+    caixa(.06, .08, .04, traco, s * .1, 1.11, .45, corpo);
+  }
+  caixa(.2, .05, .04, traco, 0, 1.07, .45, corpo);   // sorriso
+  caixa(.07, .3, .07, 0x4a8f55, 0, 1.93, 0, corpo);  // broto
+  for (const s of [-1, 1]) caixa(.24, .08, .16, 0x8fe07a, s * .14, 2.08, 0, corpo).rotation.z = s * .35;
+  g.position.set(-1.6 + i * 1.6, 0, 1.6 - i * 1.3);
+  g.userData = { id, corpo, alvo: g.position.clone(), fase: i * 2 };
+  cena.add(g);
+  bichos[id] = g;
+});
+
+// ---------- efeitos ----------
+const soltos = [];
+function particulas(emoji, pos, qtd = 6) {
+  for (let i = 0; i < qtd; i++) {
+    const s = new THREE.Sprite(estampaLivre(emoji));
+    s.position.set(pos.x + Math.random() - .5, pos.y + 2 + Math.random() * .5, pos.z + Math.random() - .5);
+    s.scale.setScalar(.5);
+    s.userData.vida = 1.5 + Math.random() * .5;
+    cena.add(s); soltos.push(s);
+  }
+}
+const cacheEmoji = {};
+function estampaLivre(emoji) {
+  if (!cacheEmoji[emoji]) {
+    const c = document.createElement("canvas"); c.width = c.height = 128;
+    const g = c.getContext("2d");
+    g.font = "96px system-ui"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(emoji, 64, 70);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    cacheEmoji[emoji] = new THREE.SpriteMaterial({ map: t });
+  }
+  return cacheEmoji[emoji];
+}
+function reunir(emoji) {
+  Object.values(bichos).forEach((b, i) => b.userData.alvo.set(-1 + i, 0, 1.2 - i));
+  setTimeout(() => particulas(emoji, new THREE.Vector3(0, 0, .2), 10), 900);
+  proximo = performance.now() + 7000;
+}
+$("abraco").onclick = () => reunir("💜");
+$("lanche").onclick = () => reunir("🍪");
+$("festa").onclick = () => reunir("🎉");
+
+// ---------- câmera: arraste para girar, pinça para aproximar ----------
+const raio = new THREE.Raycaster();
+let angulo = Math.PI / 4, altura = .55, zoom = 1, arrastou = 0, distancia = 0;
+const dedos = new Map();
+const tela = render.domElement;
+const limitar = (v, a, b) => Math.max(a, Math.min(b, v));
+const vao = () => { const [a, b] = [...dedos.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+tela.addEventListener("pointerdown", ev => {
+  if (!dedos.size) arrastou = 0;
+  dedos.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  tela.setPointerCapture(ev.pointerId);
+  if (dedos.size === 2) { distancia = vao(); arrastou = 99; }
+});
+tela.addEventListener("pointermove", ev => {
+  const d = dedos.get(ev.pointerId);
+  if (!d) return;
+  const dx = ev.clientX - d.x, dy = ev.clientY - d.y;
+  d.x = ev.clientX; d.y = ev.clientY;
+  if (dedos.size === 1) {
+    arrastou += Math.abs(dx) + Math.abs(dy);
+    angulo -= dx * .01;
+    altura = limitar(altura + dy * .006, .25, 1.35);
+  } else if (dedos.size === 2) {
+    const nova = vao();
+    zoom = limitar(zoom * nova / distancia, .7, 2.2);
+    distancia = nova;
+  }
+});
+tela.addEventListener("pointercancel", ev => dedos.delete(ev.pointerId));
+tela.addEventListener("wheel", ev => { ev.preventDefault(); zoom = limitar(zoom - ev.deltaY * .001, .7, 2.2); }, { passive: false });
+tela.addEventListener("pointerup", ev => {
+  dedos.delete(ev.pointerId);
+  if (dedos.size || arrastou > 10) return;
+  const r = tela.getBoundingClientRect();
+  raio.setFromCamera(new THREE.Vector2((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1), camera);
+  const hit = raio.intersectObjects(Object.values(bichos), true)[0];
+  if (!hit) return;
+  let o = hit.object;
+  while (!o.userData.id) o = o.parent;
+  particulas("💜", o.position, 4);
+});
+
+function ajustar() {
+  const t = $("cena").clientWidth;
+  render.setSize(t, t);
+}
+addEventListener("resize", ajustar);
+ajustar();
+
+let proximo = 0, antes = performance.now();
+render.setAnimationLoop(agora => {
+  const dt = Math.min((agora - antes) / 1000, .05); antes = agora;
+  if (agora > proximo) {
+    proximo = agora + 5000;
+    Object.values(bichos).forEach((b, i) => {
+      // cada um tem seu canto, para não se atravessarem
+      const cx = [-1.9, 0, 1.5][i], cz = [1.7, .9, -.3][i];
+      b.userData.alvo.set(cx + Math.random() - .5, 0, cz + Math.random() * 1.4 - .7);
+    });
+  }
+  for (const b of Object.values(bichos)) {
+    const d = b.userData.alvo.clone().sub(b.position);
+    const andando = d.length() > .08;
+    if (andando) b.position.addScaledVector(d, dt * 1.6);
+    const alvoRot = andando ? Math.atan2(d.x, d.z) : angulo;
+    b.rotation.y += Math.atan2(Math.sin(alvoRot - b.rotation.y), Math.cos(alvoRot - b.rotation.y)) * dt * 6;
+    b.userData.corpo.position.y = Math.abs(Math.sin(agora / (andando ? 130 : 700) + b.userData.fase)) * (andando ? .18 : .05);
+  }
+  if (caindo) { caindo.position.y = Math.max(0, caindo.position.y - dt * 6); if (!caindo.position.y) caindo = null; }
+  for (let i = soltos.length - 1; i >= 0; i--) {
+    const s = soltos[i];
+    s.position.y += dt; s.userData.vida -= dt;
+    if (s.userData.vida < 0) { cena.remove(s); soltos.splice(i, 1); }
+  }
+  camera.position.set(Math.sin(angulo) * Math.cos(altura) * 22, 1 + Math.sin(altura) * 22, Math.cos(angulo) * Math.cos(altura) * 22);
+  camera.lookAt(0, 1, 0);
+  // esconde as paredes que ficariam na frente
+  const sx = Math.sin(angulo), cz = Math.cos(angulo);
+  [cz > 0, sx > 0, cz <= 0, sx <= 0].forEach((v, i) => paredes[i].visible = v);
+  camera.zoom = zoom / Math.max(1, (L + 1) / 9.5);
+  camera.updateProjectionMatrix();
+  render.render(cena, camera);
+});
+
+// ---------- conversa e reformas ----------
+let ultimo = 0, falasAtuais = [];
+const obras = [];
+const quem = f => AMIGOS[f.quem] ? AMIGOS[f.quem].nome : "🙋 " + f.nome;
+function linha(forte, texto) {
+  const p = document.createElement("p"), b = document.createElement("b");
+  b.textContent = forte; p.append(b, texto); return p;
+}
+function diario() {
+  $("diario").replaceChildren(...falasAtuais.map(f => linha(quem(f) + ": ", f.texto)), ...obras.map(o => linha("", o)));
+  $("diario").scrollTop = 1e6;
+}
+function anotar(frase) { obras.push(frase); if (obras.length > 8) obras.shift(); diario(); }
+function mostrar(falas) {
+  falasAtuais = falas;
+  const u = falas[falas.length - 1];
+  if (!u || u.id === ultimo) return;
+  ultimo = u.id;
+  $("balao").textContent = quem(u) + ": " + u.texto;
+  if (bichos[u.quem]) particulas("💬", bichos[u.quem].position, 1);
+  if (u.evento && !obra) reunir(u.evento);
+  diario();
+}
+function titulo(n) { $("titulo").textContent = "🏠 Casinha dos Amigos · " + n + (n === 1 ? " melhoria" : " melhorias"); }
+function irPara(n) {
+  if (feitas < 0 || n < feitas || n > feitas + 1) { if (!obra) { montarCasa(n); titulo(n); } }
+  else if (n === feitas + 1) { reformar(n); titulo(n); }
+}
+
+if (API) {
+  // uma melhoria a cada 6 horas, igual para todo mundo que abrir o site
+  const carregar = async () => {
+    try {
+      const d = await (await fetch(API + "/api/estado")).json();
+      const hora = new Date(Date.now() - 3 * 3600e3).getUTCHours();
+      irPara(((dia || d.dia) - 1) * 4 + Math.floor(hora / 6) + 1);
+      $("senha").hidden = !d.senha;
+      mostrar(d.falas);
+    } catch { $("balao").textContent = "Não consegui falar com a casa. Confira o endereço em API."; }
+  };
+  $("mandar").onclick = async () => {
+    const texto = $("texto").value.trim();
+    if (!texto) return;
+    $("mandar").disabled = true;
+    $("balao").textContent = "Eles estão pensando...";
+    try {
+      const d = await (await fetch(API + "/api/visita", { method: "POST", body: JSON.stringify({ nome: $("nome").value, senha: $("senha").value, texto }) })).json();
+      ultimo = 0;
+      if (!d.aviso) $("texto").value = "";
+      await carregar();
+      if (d.aviso) $("balao").textContent = d.aviso;
+    } catch { $("balao").textContent = "Não consegui enviar."; }
+    $("mandar").disabled = false;
+  };
+  carregar();
+  setInterval(carregar, 20000);
+} else {
+  // demonstração: uma melhoria a cada 15 segundos, salva neste aparelho
+  let n = dia;
+  if (!n) { try { n = +localStorage.melhorias || 0; } catch { n = 0; } }
+  montarCasa(n); titulo(n);
+  $("senha").hidden = true;
+  $("balao").textContent = "Arraste para girar. Eles vão reformar a casa!";
+  setInterval(() => {
+    if (document.hidden || obra || n >= 60) return;
+    irPara(++n);
+    try { localStorage.melhorias = n; } catch {}
+  }, 15000);
+  $("mandar").onclick = () => { $("balao").textContent = "Modo demonstração: coloque o endereço do Worker em API para eles responderem."; };
+}
+</script>
+</body>
+</html>
